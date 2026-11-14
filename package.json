@@ -1,0 +1,136 @@
+{
+  "name": "nest",
+  "productName": "Nest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Nest - HTTP client, database client (SQLite, PostgreSQL, MySQL) and SSH terminal in one desktop app.",
+  "author": {
+    "name": "Nest"
+  },
+  "main": "dist-electron/electron/main.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n renderer,electron -c cyan,magenta \"npm:dev:renderer\" \"npm:dev:electron\"",
+    "dev:renderer": "vue-cli-service serve",
+    "dev:electron": "npm run build:electron && wait-on http-get://127.0.0.1:9080 && cross-env VUE_DEV_SERVER_URL=http://127.0.0.1:9080 electron .",
+    "build:renderer": "vue-cli-service build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build": "npm run build:renderer && npm run build:electron",
+    "start": "electron .",
+    "dist": "npm run build && electron-builder --publish never",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never",
+    "import": "node scripts/import.js",
+    "bridge": "node scripts/bridge.js",
+    "logo": "node scripts/set-logo.js",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
+    "test": "npm run build:electron && node tests/backend.test.js dist-electron . && node tests/storage.test.js dist-electron && node tests/ssh.test.js dist-electron . && node tests/sql-complete.test.js dist-electron && node tests/drivers.test.js dist-electron && node tests/http.test.js dist-electron && node tests/import.test.js dist-electron . && node tests/bridge.test.js dist-electron && node tests/transfer.test.js dist-electron && node tests/mcp.test.js dist-electron",
+    "test:e2e": "npm run build:renderer && node tests/e2e/e2e.test.js"
+  },
+  "dependencies": {
+    "mysql2": "^3.12.0",
+    "pg": "^8.13.1",
+    "sql.js": "^1.12.0",
+    "ssh2": "^1.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "@types/sql.js": "^1.4.9",
+    "@vue/cli-plugin-typescript": "~5.0.8",
+    "@vue/cli-service": "~5.0.8",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
+    "concurrently": "^9.1.2",
+    "cross-env": "^7.0.3",
+    "electron": "^45.2.1",
+    "electron-builder": "^26.0.12",
+    "typescript": "~5.9.2",
+    "vue": "^3.5.13",
+    "vue-tsc": "^2.2.0",
+    "wait-on": "^8.0.3"
+  },
+  "browserslist": [
+    "last 2 Chrome versions"
+  ],
+  "build": {
+    "appId": "app.nest.desktop",
+    "productName": "Nest",
+    "copyright": "Copyright © 2026 Nest",
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/_*/**",
+      "dist-electron/**/*",
+      "!**/*.map",
+      "build/icon.png",
+      "package.json"
+    ],
+    "npmRebuild": false,
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nest"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.developer-tools"
+    },
+    "dmg": {
+      "title": "${productName} ${version}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Development",
+      "executableName": "nest",
+      "maintainer": "Nest",
+      "synopsis": "HTTP client, database client and SSH terminal",
+      "description": "Nest is a desktop HTTP client (like Postman), database client for SQLite, PostgreSQL and MySQL (like DBeaver) and SSH terminal in one app."
+    }
+  }
+}

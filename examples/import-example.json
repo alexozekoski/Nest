@@ -1,0 +1,52 @@
+{
+  "collections": [
+    {
+      "name": "Example API",
+      "requests": [
+        {
+          "name": "List users",
+          "method": "GET",
+          "url": "https://jsonplaceholder.typicode.com/users",
+          "params": { "_limit": "5" },
+          "headers": { "Accept": "application/json" }
+        },
+        {
+          "name": "Get user 1",
+          "url": "https://jsonplaceholder.typicode.com/users/1"
+        },
+        {
+          "name": "Create post",
+          "method": "POST",
+          "url": "https://jsonplaceholder.typicode.com/posts",
+          "json": { "title": "Hello", "body": "Sent from Nest", "userId": 1 }
+        },
+        {
+          "name": "Login form",
+          "method": "POST",
+          "url": "https://httpbin.org/post",
+          "body": { "form": { "username": "ada", "password": "secret" } }
+        },
+        {
+          "name": "Protected endpoint",
+          "url": "https://httpbin.org/bearer",
+          "auth": { "bearer": "my-token" }
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "name": "Local Postgres",
+      "type": "postgres",
+      "host": "localhost",
+      "port": 5432,
+      "user": "postgres",
+      "password": "postgres",
+      "database": "postgres"
+    },
+    {
+      "name": "Local MySQL",
+      "url": "mysql://root:root@localhost:3306/mysql"
+    }
+  ]
+}

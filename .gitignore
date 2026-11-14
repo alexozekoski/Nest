@@ -1,0 +1,31 @@
+node_modules/
+dist/
+dist-electron/
+release/
+
+# JSON import inbox (see docs/IMPORT_FORMAT.md)
+inbox/
+
+# Assistant bridge folder (see docs/BRIDGE.md)
+bridge/
+
+# .nest exports (encrypted backups of your data)
+*.nest
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor directories and files
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+Thumbs.db
