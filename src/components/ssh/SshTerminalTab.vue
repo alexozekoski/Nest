@@ -5,7 +5,7 @@
       <ServerIcon :logo="server?.logo" :color="server?.color" :size="16" />
       <span class="name">{{ server?.name ?? 'Deleted server' }}</span>
       <span class="address mono">{{ address }}</span>
-      <span v-if="tab.info" class="host-key mono" :title="`Host key ${tab.info.keyType} ${tab.info.fingerprint}`">
+      <span v-if="tab.info?.keyType" class="host-key mono" :title="`Host key ${tab.info.keyType} ${tab.info.fingerprint}`">
         <AppIcon name="key" :size="12" />{{ tab.info.keyType }}
       </span>
       <span class="spacer" />
@@ -19,7 +19,7 @@
       >
         <AppIcon name="refresh" :size="13" />Reconnect
       </button>
-      <button v-else class="btn btn-ghost btn-sm" title="Close the SSH session" @click="disconnect">
+      <button v-else class="btn btn-ghost btn-sm" :title="local ? 'End the console' : 'Close the SSH session'" @click="disconnect">
         <AppIcon name="power" :size="13" />Disconnect
       </button>
       <button
@@ -43,7 +43,8 @@
 
 <script setup lang="ts">
 /**
- * One SSH terminal: an xterm.js terminal connected to an interactive shell on the server.
+ * One terminal tab: an xterm.js terminal connected to an interactive shell on an SSH server, or
+ * to a console of this computer (`local:` ids: Command Prompt, PowerShell, the user's shell).
  *
  * The shell runs with a real pseudo-terminal, so it behaves like a local Ubuntu terminal:
  * ↑ / ↓ and Ctrl+R browse the shell history, Tab completes, and full-screen programs (vim,
@@ -60,6 +61,7 @@ import type { TerminalRead, TerminalRun } from '@/bridge/registry';
 import { usePersistentRef } from '@/composables/usePersistentRef';
 import { joinTerminalRows, splitRunLines, terminalText } from '@/shared/bridge';
 import { serverAddress, useSshServers } from '@/composables/useSshServers';
+import { isLocalId } from '@/shared/localTerminal';
 import { useSshHistory } from '@/composables/useSshHistory';
 import { useSshSessions } from '@/composables/useSshSessions';
 import type { SshTab } from '@/composables/useSshSessions';
@@ -79,6 +81,13 @@ const showHistory = usePersistentRef('ssh-history-panel', true);
 
 const host = ref<HTMLElement | null>(null);
 const server = computed(() => getServer(props.tab.serverId));
+/** A console of this computer rather than an SSH session. */
+const local = computed(() => isLocalId(props.tab.serverId));
+/**
+ * Clears what is typed at the prompt before the bridge runs a command: Ctrl+U for Unix shells,
+ * Escape for Command Prompt and PowerShell.
+ */
+const clearLine = computed(() => (local.value && /^local:(cmd|powershell)/.test(props.tab.serverId) ? '\x1b' : '\x15'));
 const address = computed(() => (server.value ? serverAddress(server.value) : ''));
 const statusLabel = computed(
   () => ({ connecting: 'Connecting…', connected: 'Connected', closed: 'Disconnected', error: 'Connection failed' })[props.tab.status],
@@ -111,7 +120,7 @@ async function start(): Promise<void> {
     term.write(`${RED}This server was deleted.${RESET}\r\n`);
     return;
   }
-  term.write(`${GRAY}Connecting to ${address.value}…${RESET}\r\n`);
+  term.write(local.value ? `${GRAY}Starting ${server.value.name}…${RESET}\r\n` : `${GRAY}Connecting to ${address.value}…${RESET}\r\n`);
   try {
     await sessions.connect(props.tab, size(), {
       data: (text) => {
@@ -282,8 +291,8 @@ async function runForBridge(command: string, timeoutMs: number, quietMs: number)
   outputObservers.add(observer);
   let timedOut = false;
   try {
-    // Ctrl+U clears anything already typed at the prompt (bash, zsh and plain sh alike).
-    send(`\x15${command}\r`);
+    // Clear anything already typed at the prompt, then type the command.
+    send(`${clearLine.value}${command}\r`);
     for (;;) {
       await sleep(50);
       const now = Date.now();
@@ -401,6 +410,14 @@ onMounted(() => {
   observer = new ResizeObserver(scheduleFit);
   observer.observe(host.value);
   if (props.active) term.focus();
+  if (props.tab.restoredScreen) {
+    // What this tab showed when Nest was last closed.
+    term.write(`${toTerminal(props.tab.restoredScreen)}\r\n${GRAY}── Restored from the previous session ──${RESET}\r\n`);
+  }
+  if (props.tab.autoStart === false) {
+    term.write(`${GRAY}Press Enter to ${local.value ? 'start the console' : 'connect'}.${RESET}\r\n`);
+    return;
+  }
   void start();
 });
 

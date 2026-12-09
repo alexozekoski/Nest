@@ -1,5 +1,30 @@
 <template>
   <aside class="explorer">
+    <template v-if="local">
+    <div class="explorer-header">
+      <span class="title">This computer</span>
+    </div>
+    <div class="local-list" role="list">
+      <div
+        v-for="p in localShells"
+        :key="p.id"
+        class="server local"
+        role="listitem"
+        :title="`${p.name}\n${p.command}\nClick to open a console`"
+        @click="emit('open-local', p.id)"
+        @contextmenu.prevent="openLocalMenu($event, p.id)"
+      >
+        <AppIcon :name="p.admin ? 'shield' : 'terminal'" :size="16" class="local-icon" :class="{ admin: p.admin }" />
+        <span class="text">
+          <span class="label">{{ p.name }}</span>
+          <span class="address">{{ p.command }}</span>
+        </span>
+        <span v-if="openCount(p.id)" class="sessions" :title="`${openCount(p.id)} open console(s)`">{{ openCount(p.id) }}</span>
+      </div>
+    </div>
+    </template>
+
+    <template v-else>
     <div class="explorer-header">
       <span class="title">SSH servers</span>
       <button class="btn btn-ghost btn-icon btn-sm" title="New server" @click="emit('new-server')">
@@ -46,14 +71,20 @@
       </div>
     </div>
 
+    </template>
+
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" @close="menu = null" />
   </aside>
 </template>
 
 <script setup lang="ts">
-/** Sidebar of the SSH workspace: saved servers, with actions to open terminals and edit them. */
+/**
+ * Sidebar of the SSH workspace (saved servers, with actions to open terminals and edit them) or,
+ * with `local`, of the Terminal workspace (consoles of this computer, also as administrator).
+ */
 import { computed, ref } from 'vue';
 import { useExportDialog } from '@/composables/useExportDialog';
+import { useLocalTerminals } from '@/composables/useLocalTerminals';
 import { serverAddress, useSshServers } from '@/composables/useSshServers';
 import { useSshSessions } from '@/composables/useSshSessions';
 import type { SshServerConfig } from '@/shared/types';
@@ -62,8 +93,11 @@ import ContextMenu from '../common/ContextMenu.vue';
 import type { MenuItem } from '../common/types';
 import ServerIcon from './ServerIcon.vue';
 
+defineProps<{ local?: boolean }>();
+
 const emit = defineEmits<{
   (e: 'new-server'): void;
+  (e: 'open-local', profileId: string): void;
   (e: 'open', server: SshServerConfig): void;
   (e: 'new-terminal', server: SshServerConfig): void;
   (e: 'edit', server: SshServerConfig): void;
@@ -75,6 +109,21 @@ const emit = defineEmits<{
 const { servers } = useSshServers();
 const { tabs } = useSshSessions();
 const exportDialog = useExportDialog();
+const { profiles } = useLocalTerminals();
+/** Each shell, then the same as administrator. */
+const localShells = computed(() => profiles.value);
+
+function openLocalMenu(event: MouseEvent, id: string): void {
+  const base = id.replace(/:admin$/, '');
+  menu.value = {
+    x: event.clientX,
+    y: event.clientY,
+    items: [
+      { label: 'Open console', icon: 'terminal', action: () => emit('open-local', base) },
+      { label: 'Open as administrator', icon: 'shield', action: () => emit('open-local', `${base}:admin`) },
+    ],
+  };
+}
 const filter = ref('');
 const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
@@ -145,6 +194,17 @@ function openMenu(event: MouseEvent, server: SshServerConfig): void {
   top: 14px;
   left: 17px;
   color: var(--text-faint);
+}
+.local-list {
+  padding: 6px 4px 8px;
+}
+.local-icon {
+  flex: none;
+  width: 18px;
+  color: var(--text-muted);
+}
+.local-icon.admin {
+  color: #f59e0b;
 }
 .list {
   flex: 1;

@@ -17,20 +17,22 @@
     "dev:electron": "npm run build:electron && wait-on http-get://127.0.0.1:9080 && cross-env VUE_DEV_SERVER_URL=http://127.0.0.1:9080 electron .",
     "build:renderer": "vue-cli-service build",
     "build:electron": "tsc -p tsconfig.electron.json",
-    "build": "npm run build:renderer && npm run build:electron",
+    "build:app": "npm run build:renderer && npm run build:electron",
+    "build": "npm run build:app && electron-builder --publish never && node scripts/tidy-release.js",
+    "clean": "node -e \"for (const d of ['dist','dist-electron','release']) require('fs').rmSync(d,{recursive:true,force:true})\"",
     "start": "electron .",
-    "dist": "npm run build && electron-builder --publish never",
-    "dist:win": "npm run build && electron-builder --win --publish never",
-    "dist:mac": "npm run build && electron-builder --mac --publish never",
-    "dist:linux": "npm run build && electron-builder --linux --publish never",
+    "dist:win": "npm run build:app && electron-builder --win --publish never && node scripts/tidy-release.js",
+    "dist:mac": "npm run build:app && electron-builder --mac --publish never && node scripts/tidy-release.js",
+    "dist:linux": "npm run build:app && electron-builder --linux --publish never && node scripts/tidy-release.js",
     "import": "node scripts/import.js",
     "bridge": "node scripts/bridge.js",
     "logo": "node scripts/set-logo.js",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
-    "test": "npm run build:electron && node tests/backend.test.js dist-electron . && node tests/storage.test.js dist-electron && node tests/ssh.test.js dist-electron . && node tests/sql-complete.test.js dist-electron && node tests/drivers.test.js dist-electron && node tests/http.test.js dist-electron && node tests/import.test.js dist-electron . && node tests/bridge.test.js dist-electron && node tests/transfer.test.js dist-electron && node tests/mcp.test.js dist-electron",
+    "test": "npm run build:electron && node tests/backend.test.js dist-electron . && node tests/storage.test.js dist-electron && node tests/ssh.test.js dist-electron . && node tests/sql-complete.test.js dist-electron && node tests/drivers.test.js dist-electron && node tests/http.test.js dist-electron && node tests/import.test.js dist-electron . && node tests/bridge.test.js dist-electron && node tests/transfer.test.js dist-electron && node tests/mcp.test.js dist-electron && node tests/terminal.test.js dist-electron",
     "test:e2e": "npm run build:renderer && node tests/e2e/e2e.test.js"
   },
   "dependencies": {
+    "@lydell/node-pty": "^1.1.0",
     "mysql2": "^3.12.0",
     "pg": "^8.13.1",
     "sql.js": "^1.12.0",
@@ -75,6 +77,9 @@
     ],
     "npmRebuild": false,
     "asar": true,
+    "asarUnpack": [
+      "node_modules/@lydell/**"
+    ],
     "win": {
       "target": [
         {

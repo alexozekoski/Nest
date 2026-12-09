@@ -8,8 +8,10 @@
  * Handlers never throw across the bridge: results are wrapped in {@link IpcResponse}
  * so the renderer receives clean error messages.
  */
+import type { LocalProfile } from './localTerminal';
 import type {
   AppEvent,
+  SavedTerminalTabs,
   AppInfo,
   BridgeReply,
   BridgeScope,
@@ -103,6 +105,11 @@ export interface IpcContract {
   'ssh:write': (sessionId: string, data: string) => void;
   'ssh:resize': (sessionId: string, size: TerminalSize) => void;
   'ssh:disconnect': (sessionId: string) => void;
+  /** Local consoles available on this computer (each also as administrator). */
+  'terminal:profiles': () => LocalProfile[];
+  /** Terminal tabs that were open, with their screen text (restored at start). */
+  'terminal:loadTabs': () => SavedTerminalTabs;
+  'terminal:saveTabs': (state: SavedTerminalTabs) => void;
   /** Forgets the saved host key of the server's host and port. Returns `true` if one was saved. */
   'ssh:forgetHostKey': (server: SshServerConfig) => boolean;
   /** Lets the user pick a private key file and returns its text. */

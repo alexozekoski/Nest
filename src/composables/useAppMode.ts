@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 
 /** The workspaces Nest can switch between. */
-export type AppMode = 'http' | 'database' | 'ssh';
+export type AppMode = 'http' | 'database' | 'ssh' | 'terminal';
 
 /** Workspace shown when the app starts. */
 export const INITIAL_MODE: AppMode = 'http';

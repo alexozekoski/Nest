@@ -79,6 +79,12 @@
   --accent-soft: rgba(129, 140, 248, 0.14);
 }
 
+[data-mode='terminal'] {
+  --accent: #fbbf24;
+  --accent-strong: #f59e0b;
+  --accent-soft: rgba(251, 191, 36, 0.14);
+}
+
 *,
 *::before,
 *::after {

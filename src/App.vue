@@ -6,6 +6,7 @@
       <HttpWorkspace v-show="mode === 'http'" class="workspace" :active="mode === 'http'" />
       <DatabaseWorkspace v-show="mode === 'database'" class="workspace" :active="mode === 'database'" />
       <SshWorkspace v-show="mode === 'ssh'" class="workspace" :active="mode === 'ssh'" />
+      <SshWorkspace v-show="mode === 'terminal'" class="workspace" local :active="mode === 'terminal'" />
     </main>
     <DialogHost />
     <ToastHost />
@@ -14,7 +15,8 @@
 
 <script setup lang="ts">
 /**
- * Root component: header with the workspace switcher and the three workspaces.
+ * Root component: header with the workspace switcher and the workspaces (HTTP, Database, SSH and
+ * Terminal: consoles of this computer).
  */
 import { onBeforeUnmount, onMounted, watchEffect } from 'vue';
 import DialogHost from './components/common/DialogHost.vue';
@@ -29,8 +31,8 @@ import { useBridge } from './composables/useBridge';
 import { useImports } from './composables/useImports';
 import { useSshSessions } from './composables/useSshSessions';
 
-const TITLES: Record<AppMode, string> = { http: 'HTTP', database: 'Database', ssh: 'SSH' };
-const SHORTCUTS: Record<string, AppMode> = { '1': 'http', '2': 'database', '3': 'ssh' };
+const TITLES: Record<AppMode, string> = { http: 'HTTP', database: 'Database', ssh: 'SSH', terminal: 'Terminal' };
+const SHORTCUTS: Record<string, AppMode> = { '1': 'http', '2': 'database', '3': 'ssh', '4': 'terminal' };
 
 const { mode, setMode } = useAppMode();
 const imports = useImports();
@@ -49,7 +51,7 @@ watchEffect(() => {
   document.title = `Nest — ${TITLES[mode.value]}`;
 });
 
-/** Ctrl/Cmd + 1 / 2 / 3 open the HTTP, Database and SSH workspaces. */
+/** Ctrl/Cmd + 1 / 2 / 3 / 4 open the HTTP, Database, SSH and Terminal workspaces. */
 function onKeydown(event: KeyboardEvent): void {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
   const target = SHORTCUTS[event.key];

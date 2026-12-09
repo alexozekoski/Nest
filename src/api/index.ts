@@ -4,6 +4,7 @@
  * Components and composables call `api.db.tables(...)` instead of raw channel names.
  */
 import type {
+  SavedTerminalTabs,
   BridgeReply,
   BridgeScope,
   ColumnDefinition,
@@ -68,6 +69,9 @@ export const api = {
     write: (sessionId: string, data: string) => invoke('ssh:write', sessionId, data),
     resize: (sessionId: string, size: TerminalSize) => invoke('ssh:resize', sessionId, size),
     disconnect: (sessionId: string) => invoke('ssh:disconnect', sessionId),
+    localProfiles: () => invoke('terminal:profiles'),
+    loadTabs: () => invoke('terminal:loadTabs'),
+    saveTabs: (state: SavedTerminalTabs) => invoke('terminal:saveTabs', state),
     forgetHostKey: (server: SshServerConfig) => invoke('ssh:forgetHostKey', server),
     pickKeyFile: () => invoke('ssh:pickKeyFile'),
     checkKey: (privateKey: string, passphrase?: string) => invoke('ssh:checkKey', privateKey, passphrase),

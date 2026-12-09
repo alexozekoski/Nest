@@ -5,15 +5,15 @@
 <h1 align="center">Nest</h1>
 
 <p align="center">
-  A desktop <strong>HTTP client</strong>, <strong>database client</strong> and <strong>SSH terminal</strong> in one app.<br/>
+  A desktop <strong>HTTP client</strong>, <strong>database client</strong> and <strong>SSH terminal</strong> (plus local consoles) in one app.<br/>
   Built with Electron, Vue 3 (Vue CLI 5) and TypeScript.
 </p>
 
 ---
 
-Nest has three workspaces and always starts in **HTTP**. Switch between them with the toggle in
+Nest has four workspaces and always starts in **HTTP**. Switch between them with the toggle in
 the header, or with <kbd>Ctrl</kbd>+<kbd>1</kbd> (HTTP) / <kbd>Ctrl</kbd>+<kbd>2</kbd> (Database) /
-<kbd>Ctrl</kbd>+<kbd>3</kbd> (SSH).
+<kbd>Ctrl</kbd>+<kbd>3</kbd> (SSH) and <kbd>Ctrl</kbd>+<kbd>4</kbd> (Terminal).
 The start-up workspace is set by `INITIAL_MODE` in `src/composables/useAppMode.ts`.
 
 | Workspace | Inspired by | What it does |
@@ -88,6 +88,15 @@ with the operating system keychain — see [Where data is stored](#where-data-is
 - Copy with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> (or <kbd>Ctrl</kbd>+<kbd>C</kbd> with a selection),
   paste with <kbd>Ctrl</kbd>+<kbd>V</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>; right-click copies
   the selection or pastes. When a session ends, press <kbd>Enter</kbd> to reconnect.
+- **Terminal workspace** (<kbd>Ctrl</kbd>+<kbd>4</kbd>, **Terminal** in the top bar): consoles of this
+  computer — **Command Prompt** and **PowerShell** on Windows, your shell (zsh, bash…) on macOS and
+  Linux — each also **as administrator** (shield icon). They work like the SSH terminals: tabs,
+  history, saved commands (*Files by size* is `dir /O-S` in Command Prompt) and copy/paste. As
+  administrator, Windows asks for permission first and a small helper runs the console elevated; on
+  macOS and Linux it runs `sudo -i`, which asks for your password in the terminal.
+- **Open terminals come back**: when Nest starts, the terminal tabs that were open (SSH and local)
+  reopen with what their screens showed (last 2000 lines, stored encrypted) and connect again.
+  Administrator consoles wait for <kbd>Enter</kbd>, so the Windows prompt never appears unasked.
 
 ### Export and import (.nest)
 
@@ -120,7 +129,11 @@ assistant (such as Claude) can work with the running app:
   their real values; secrets are only encrypted on disk.
 - **Database**: read what the open tabs show, and add new connections. Saved connections can never
   be read or changed.
-- **SSH**: read and type into the open terminal tabs, or run a command and get its output.
+- **SSH**: add servers, open terminals on saved servers, read and type into them, or run a command
+  and get its output. Server passwords and keys are never shown.
+- **Terminal**: open consoles of this computer (Command Prompt, PowerShell, shell), read them and run
+  commands. An administrator console only opens after you approve the Windows prompt (or type the
+  sudo password).
 
 The extension is on by default. Each area can be turned off, or all of it. Commands travel over a
 local channel (a named pipe on Windows, a Unix socket on macOS and Linux): no network port, nothing
@@ -169,6 +182,8 @@ connection. The full format is in
 - No C++ build tools are needed: SQLite runs through WebAssembly ([sql.js](https://sql.js.org/)) and
   SSH through the pure-JavaScript [ssh2](https://github.com/mscdex/ssh2) package (it tries to build an
   optional native speed-up during `npm install`; if that fails a warning is printed and it is simply not used).
+  Local consoles use [@lydell/node-pty](https://www.npmjs.com/package/@lydell/node-pty), which ships
+  prebuilt binaries for Windows, macOS and Linux.
 
 ## Getting started
 
@@ -179,7 +194,7 @@ npm run dev
 
 `npm run dev` starts the Vue dev server on `http://127.0.0.1:9080` and opens the Electron window
 when it is ready. Run `npm install` again whenever `package.json` changes (for example after an update
-that added SSH: it needs `ssh2`, `@xterm/xterm` and `@xterm/addon-fit`). Renderer changes hot-reload; after changing files in `electron/`, stop and run
+that added SSH or local consoles: they need `ssh2`, `@xterm/xterm`, `@xterm/addon-fit` and `@lydell/node-pty`). Renderer changes hot-reload; after changing files in `electron/`, stop and run
 `npm run dev` again.
 
 ## Scripts
@@ -187,9 +202,10 @@ that added SSH: it needs `ssh2`, `@xterm/xterm` and `@xterm/addon-fit`). Rendere
 | Command | Description |
 | --- | --- |
 | `npm run dev` | Development mode (Vue dev server + Electron). |
-| `npm run build` | Builds the renderer into `dist/` and the main process into `dist-electron/`. |
-| `npm start` | Runs Electron on the last build (run `npm run build` first). |
-| `npm run dist` | Builds the installer for the current OS into `release/` (see *Building installers*). |
+| `npm run build` | Builds the installer for the current OS: `release/` then holds only the installer (e.g. `release/Nest-0.1.0-win-x64.exe`). |
+| `npm run build:app` | Only compiles: the renderer into `dist/` and the main process into `dist-electron/`. |
+| `npm run clean` | Deletes the build output: `dist/`, `dist-electron/` and `release/`. |
+| `npm start` | Runs Electron on the last compile (run `npm run build:app` first). |
 | `npm run dist:win` / `dist:mac` / `dist:linux` | Builds the Windows / macOS / Linux installers. |
 | `npm run logo -- <option>` | Switches the logo to `honeycomb` (current), `nodes` or `braces` (see `build/logo-options/`). |
 | `npm run typecheck` | Type-checks the renderer (`vue-tsc`) and the main process (`tsc`). |
@@ -204,11 +220,11 @@ Installers are made with [electron-builder](https://www.electron.build/) and lan
 
 | OS | Command | Files |
 | --- | --- | --- |
-| Windows | `npm run dist:win` | `Nest-<version>-win-x64.exe` (setup wizard: install folder, desktop and Start menu shortcuts) |
-| macOS | `npm run dist:mac` | `Nest-<version>-mac-x64.dmg` (Intel) and `Nest-<version>-mac-arm64.dmg` (Apple Silicon) |
-| Ubuntu / Linux | `npm run dist:linux` | `Nest-<version>-linux-x86_64.AppImage` (any distribution) and `Nest-<version>-linux-amd64.deb` (Ubuntu / Debian) |
+| Windows | `npm run build` or `npm run dist:win` | `Nest-<version>-win-x64.exe` (setup wizard: install folder, desktop and Start menu shortcuts) |
+| macOS | `npm run build` or `npm run dist:mac` | `Nest-<version>-mac-x64.dmg` (Intel) and `Nest-<version>-mac-arm64.dmg` (Apple Silicon) |
+| Ubuntu / Linux | `npm run build` or `npm run dist:linux` | `Nest-<version>-linux-x86_64.AppImage` (any distribution) and `Nest-<version>-linux-amd64.deb` (Ubuntu / Debian) |
 
-Each OS builds its own installer: run the command on that system (`npm run dist` picks the current
+Each OS builds its own installer: run the command on that system (`npm run build` picks the current
 one). From Windows you can build the Linux packages with Docker (the separate `node_modules` volume
 keeps your Windows `node_modules` untouched):
 
@@ -272,7 +288,7 @@ npm run test:e2e  # UI: drives the built renderer with a simulated backend
 
 | Shortcut | Where | Action |
 | --- | --- | --- |
-| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> | Anywhere | Switch to the HTTP / Database / SSH workspace |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd> | Anywhere | Switch to the HTTP / Database / SSH / Terminal workspace |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | SQL editor | Run the script, or only the selected text |
 | <kbd>Ctrl</kbd>+<kbd>Space</kbd> | SQL editor | Show suggestions (tables, columns, keywords) |
 | <kbd>↑</kbd> / <kbd>↓</kbd>, <kbd>Enter</kbd> / <kbd>Tab</kbd>, <kbd>Esc</kbd> | SQL suggestions | Choose, insert, close |
@@ -315,6 +331,7 @@ Saved data lives in the Electron *userData* folder (open it from **Help → Open
 | `ssh-history.json` | Commands remembered per SSH server |
 | `ssh-commands.json` | Commands saved per SSH server |
 | `ssh-known-hosts.json` | Host key fingerprints of the SSH servers you connected to |
+| `terminal-tabs.json` | Terminal tabs that were open (SSH and local consoles) and the text their screens showed, restored at start |
 | `bridge-settings.json` | Whether the assistant bridge and each of its areas are on (not secret, not encrypted) |
 | `*.bak` | The previous version of each file, used if a file is ever found damaged |
 | `inbox/` | JSON import folder (installed app only) |
@@ -407,9 +424,9 @@ backup.
 - SSH host keys are verified against the saved fingerprint; a changed key aborts the connection.
 - The SSH command history is read from the screen at a shell prompt, so input the server does not
   echo (passwords at `sudo` or `ssh` prompts) is never recorded.
-- The assistant bridge is limited to the areas listed in *Assistant bridge*. It never sees request
-  secrets, cannot read or change saved database connections, and only reaches open terminals. Each
-  area can be turned off.
+- The assistant extension is limited to the areas listed in *Assistant extension*. It cannot read
+  or change saved database connections, and never sees SSH server passwords or keys. Each area can
+  be turned off.
 - `.nest` exports are encrypted with AES-256-GCM. The default key is built into the app, so treat
   the files like the data inside them; use the optional password for stronger protection.
 
@@ -423,6 +440,10 @@ backup.
 - `GET` and `HEAD` requests are sent without a body, and a few ports on the fetch standard's
   "bad ports" list (for example 6000 and 6665–6669) cannot be called (limitations of `fetch`).
 - TLS certificates are always verified for HTTP requests; database SSL does not verify certificates.
+- Local consoles: node-pty's binary is the one `npm install` picked for the computer that builds the
+  installer, so build each installer on its own OS and architecture (an Apple Silicon `.dmg` built on
+  an Intel Mac has no working console). Administrator consoles on Windows need Nest's executable to
+  run in Node mode (Electron's *RunAsNode* fuse, on by default).
 - SSH: no port forwarding, SFTP, jump hosts or SSH agent. Keyboard-interactive logins are answered
   with the saved password, so one-time codes (2FA prompts) are not supported yet.
 - The Nest command history recognizes prompts that end with `$`, `#`, `%`, `>` or `❯`; commands typed
@@ -437,7 +458,7 @@ backup.
 - **`ERR_REQUIRE_ESM` … `@electron/get`** or **"Electron failed to install correctly"**: your Node.js is
   older than 22.12. Install Node.js 22 LTS or newer, open a new terminal, check `node -v`, and run
   `npm run dev` again. Electron downloads its binary on the first run.
-- **Blank window in production**: run `npm run build` before `npm start`.
+- **Blank window in production**: run `npm run build:app` before `npm start`.
 - **`Can't resolve '@xterm/xterm'`** when starting, or **"SSH support needs the ssh2 package"** when
   connecting: dependencies changed; run `npm install` and start again.
 

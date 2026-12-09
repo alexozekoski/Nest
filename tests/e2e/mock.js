@@ -19,7 +19,8 @@ module.exports = function installMock(preset) {
     sshHistory: preset.sshHistory || {},
     sshSessions: {},
     sshCommands: preset.sshCommands || {},
-    bridge: { enabled: true, scopes: { http: true, database: true, ssh: true }, listening: true },
+    terminalTabs: preset.terminalTabs || null,
+    bridge: { enabled: true, scopes: { http: true, database: true, ssh: true, terminal: true }, listening: true },
     bridgeReplies: {},
     counter: 0,
   };
@@ -57,10 +58,11 @@ module.exports = function installMock(preset) {
           emit({ type: 'ssh-closed', sessionId });
           return;
         }
-        out += '\r\n' + (line.trim() ? `output of ${line.trim()}\r\n` : '') + PROMPT;
-      } else if (ch === '\x15') {
+        out += '\r\n' + (line.trim() ? `output of ${line.trim()}\r\n` : '') + (session.prompt || PROMPT);
+      } else if (ch === '\x15' || (ch === '\x1b' && session.prompt)) {
+        // Ctrl+U clears the line in bash; Escape does in Command Prompt / PowerShell.
         session.line = '';
-        out += '\r' + PROMPT + '\x1b[K';
+        out += '\r' + (session.prompt || PROMPT) + '\x1b[K';
       } else if (ch === '\x7f') {
         if (session.line) {
           session.line = session.line.slice(0, -1);
@@ -164,7 +166,22 @@ module.exports = function installMock(preset) {
     },
     'ssh:delete': (id) => { state.sshServers = state.sshServers.filter((s) => s.id !== id); delete state.sshHistory[id]; },
     'ssh:test': (s) => { if (s.host === 'bad') throw new Error('Connection refused by bad:22. Is the SSH server running, and is the port right?'); return `Logged in to ${s.host}:${s.port} as ${s.username}. Host key ssh-ed25519 SHA256:abc (not seen before).`; },
+    'terminal:loadTabs': () => clone(state.terminalTabs || { tabs: [], activeId: null }),
+    'terminal:saveTabs': (saved) => { state.terminalTabs = clone(saved); },
+    'terminal:profiles': () => [
+      { id: 'local:cmd', shell: 'cmd', admin: false, name: 'Command Prompt', command: 'cmd.exe' },
+      { id: 'local:cmd:admin', shell: 'cmd', admin: true, name: 'Command Prompt (Administrator)', command: 'cmd.exe' },
+      { id: 'local:powershell', shell: 'powershell', admin: false, name: 'PowerShell', command: 'powershell.exe -NoLogo' },
+      { id: 'local:powershell:admin', shell: 'powershell', admin: true, name: 'PowerShell (Administrator)', command: 'powershell.exe -NoLogo' },
+    ],
     'ssh:connect': (serverId, sessionId) => {
+      if (serverId.startsWith('local:')) {
+        if (state.denyAdmin && serverId.endsWith(':admin')) throw new Error('Windows did not get permission: the administrator console was cancelled.');
+        const prompt = serverId.startsWith('local:powershell') ? 'PS C:\\Users\\ana> ' : (serverId.endsWith(':admin') ? 'C:\\Windows\\system32>' : 'C:\\Users\\ana>');
+        state.sshSessions[sessionId] = { serverId, line: '', prompt };
+        emit({ type: 'ssh-data', sessionId, data: `Microsoft Windows [Version 10.0.26100]\r\n\r\n${prompt}` });
+        return { sessionId, serverId, fingerprint: '', keyType: '', newHostKey: false };
+      }
       const server = state.sshServers.find((s) => s.id === serverId);
       if (!server) throw new Error('This SSH server no longer exists.');
       if (server.host === 'bad') throw new Error('Connection refused by bad:22. Is the SSH server running, and is the port right?');

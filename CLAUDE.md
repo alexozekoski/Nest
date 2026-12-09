@@ -37,8 +37,13 @@ running.
 - **Database**: `db.tabs.list`, `db.tabs.get` (what open tabs show) and `db.connections.create`.
   Saved connections can **never** be listed, read or changed. This is intentional; do not try to
   work around it.
-- **SSH**: `ssh.tabs.list|read|write|run`, on terminal tabs that are already open. The bridge
-  never opens or reconnects sessions.
+- **SSH**: `ssh.servers.list` (no passwords or keys) and `ssh.servers.create`; `ssh.tabs.open`
+  (on a saved server), `ssh.tabs.reconnect`, `ssh.tabs.close`; `ssh.tabs.list|read|write|run`. Saved servers'
+  passwords and keys are never shown, and saved servers cannot be changed.
+- **Terminal** (this computer): `terminal.shells`, `terminal.tabs.open { shell?, admin? }` (cmd or
+  powershell on Windows; admin needs the user's approval in the Windows prompt),
+  `terminal.tabs.list|read|write|run|reconnect|close`. Ask the user before running anything
+  destructive, and before opening an administrator console.
 
 **Etiquette:**
 

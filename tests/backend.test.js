@@ -138,10 +138,15 @@ async function test(name, fn) {
 
   await test('all IPC channels registered', async () => {
     const expected = ['app:info', 'connections:list', 'connections:save', 'connections:delete', 'connections:test', 'db:connect', 'db:disconnect', 'db:schemas', 'db:tables', 'db:columns', 'db:rows', 'db:query', 'db:applyChanges', 'db:createTable', 'db:dropTable', 'db:addColumn', 'db:renameColumn', 'db:dropColumn', 'dialog:openFile', 'dialog:saveFile', 'dialog:openImage', 'http:send', 'http:cancel', 'requests:load', 'requests:save', 'import:json', 'import:file', 'import:inboxPath', 'import:openInbox',
-      'ssh:list', 'ssh:save', 'ssh:delete', 'ssh:test', 'ssh:connect', 'ssh:write', 'ssh:resize', 'ssh:disconnect', 'ssh:forgetHostKey', 'ssh:pickKeyFile', 'ssh:checkKey', 'ssh:history', 'ssh:addHistory', 'ssh:clearHistory',
+      'ssh:list', 'ssh:save', 'ssh:delete', 'ssh:test', 'ssh:connect', 'ssh:write', 'ssh:resize', 'ssh:disconnect', 'terminal:profiles', 'terminal:loadTabs', 'terminal:saveTabs', 'ssh:forgetHostKey', 'ssh:pickKeyFile', 'ssh:checkKey', 'ssh:history', 'ssh:addHistory', 'ssh:clearHistory',
       'ssh:commands', 'ssh:saveCommand', 'ssh:deleteCommand', 'bridge:status', 'bridge:configure', 'bridge:reply', 'bridge:saveClaudeExtension',
       'transfer:items', 'transfer:export', 'transfer:import'];
     assert.deepEqual([...handlers.keys()].sort(), expected.sort());
+    // The preload only lets the renderer call channels with an allowed prefix.
+    const preload = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.ts'), 'utf8');
+    const prefixes = [...preload.match(/ALLOWED_PREFIXES = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    const blocked = [...handlers.keys()].filter((channel) => !prefixes.some((prefix) => channel.startsWith(prefix)));
+    assert.deepEqual(blocked, [], 'every channel is allowed by the preload');
   });
 
   await test('untrusted sender is rejected', async () => {

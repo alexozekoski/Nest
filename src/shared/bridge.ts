@@ -7,7 +7,8 @@
  *  - HTTP: list, read, add, change and delete saved requests and collections;
  *  - Database: read what the open tabs show, and add a new connection. Saved connections
  *    cannot be listed, read or changed;
- *  - SSH: read and type into the terminal tabs that are open.
+ *  - SSH: list saved servers (never their passwords or keys), add a server, open, reconnect and
+ *    close terminal tabs, and read, type into and run commands in them.
  *
  * Saved requests are sent with their real values (the user's choice: secrets are encrypted only
  * where Nest stores them). `***` in a change still keeps the saved value. The mask helpers below
@@ -36,7 +37,7 @@ export const BRIDGE_PROTOCOL = 1;
 /** The bridge starts on, with every area on; the user can turn it or any area off in the Bridge dialog. */
 export const DEFAULT_BRIDGE_SETTINGS: BridgeSettings = {
   enabled: true,
-  scopes: { http: true, database: true, ssh: true },
+  scopes: { http: true, database: true, ssh: true, terminal: true },
 };
 
 /** Error with a message meant for the bridge client. */
@@ -90,6 +91,19 @@ export const BRIDGE_COMMANDS: Record<string, BridgeCommandInfo> = {
     description: 'Adds a new connection. Saved connections cannot be read or changed.',
   },
 
+  'ssh.servers.list': { scope: 'ssh', args: '{}', description: 'Saved SSH servers (name, host, port, user; never their passwords or keys).' },
+  'ssh.servers.create': {
+    scope: 'ssh',
+    args: '{ host, username, name?, port?, password?, privateKey?, passphrase?, color?, test?, open? }',
+    description: 'Adds an SSH server. open: true also opens a terminal on it. Saved servers cannot be changed.',
+  },
+  'ssh.tabs.open': {
+    scope: 'ssh',
+    args: '{ serverId }',
+    description: 'Opens a terminal tab on a saved server and waits until it is connected.',
+  },
+  'ssh.tabs.reconnect': { scope: 'ssh', args: '{ id }', description: 'Reconnects a terminal tab that was closed.' },
+  'ssh.tabs.close': { scope: 'ssh', args: '{ id }', description: 'Closes a terminal tab (ends its session).' },
   'ssh.tabs.list': { scope: 'ssh', args: '{}', description: 'Open SSH terminal tabs.' },
   'ssh.tabs.read': { scope: 'ssh', args: '{ id, lines? }', description: 'The last lines of a terminal (default 100).' },
   'ssh.tabs.write': {
@@ -102,6 +116,31 @@ export const BRIDGE_COMMANDS: Record<string, BridgeCommandInfo> = {
     args: '{ id, command, timeoutMs?, quietMs? }',
     description: 'Runs a command at the prompt and returns what it printed.',
   },
+
+  'terminal.shells': {
+    scope: 'terminal',
+    args: '{}',
+    description: 'Consoles of this computer that can be opened (Command Prompt, PowerShell, the user shell), and the platform.',
+  },
+  'terminal.tabs.open': {
+    scope: 'terminal',
+    args: '{ shell?, admin? }',
+    description: 'Opens a console of this computer in a terminal tab. admin: true asks the user for administrator permission.',
+  },
+  'terminal.tabs.list': { scope: 'terminal', args: '{}', description: 'Open console tabs of this computer.' },
+  'terminal.tabs.read': { scope: 'terminal', args: '{ id, lines? }', description: 'The last lines of a console (default 100).' },
+  'terminal.tabs.write': {
+    scope: 'terminal',
+    args: '{ id, text?, keys?, enter? }',
+    description: 'Types into a console. keys: "enter", "tab", "up", "ctrl+c"... (one or a list).',
+  },
+  'terminal.tabs.run': {
+    scope: 'terminal',
+    args: '{ id, command, timeoutMs?, quietMs? }',
+    description: 'Runs a command at the console prompt and returns what it printed.',
+  },
+  'terminal.tabs.reconnect': { scope: 'terminal', args: '{ id }', description: 'Starts a console tab again after it ended.' },
+  'terminal.tabs.close': { scope: 'terminal', args: '{ id }', description: 'Closes a console tab (ends the console).' },
 };
 
 /** Area of a command; `null` when always allowed; `undefined` for unknown commands. */
@@ -126,11 +165,15 @@ export const BRIDGE_EXAMPLES: { command: string; args?: Record<string, unknown> 
   { command: 'http.requests.update', args: { id: '<request id>', name: 'List users', collectionId: '<collection id>' } },
   { command: 'http.requests.create', args: { name: 'Health', method: 'GET', url: 'https://api.example.com/health', headers: { Accept: 'application/json' } } },
   { command: 'db.tabs.get', args: { id: '<tab id>', maxRows: 50 } },
+  { command: 'ssh.servers.list' },
+  { command: 'ssh.tabs.open', args: { serverId: '<server id>' } },
   { command: 'ssh.tabs.run', args: { id: '<tab id>', command: 'df -h' } },
   { command: 'ssh.tabs.write', args: { id: '<tab id>', keys: 'ctrl+c' } },
+  { command: 'terminal.tabs.open', args: { shell: 'powershell' } },
+  { command: 'terminal.tabs.run', args: { id: '<tab id>', command: 'dir' } },
 ];
 
-const SCOPE_TITLES: Record<BridgeScope, string> = { http: 'HTTP', database: 'Database', ssh: 'SSH' };
+const SCOPE_TITLES: Record<BridgeScope, string> = { http: 'HTTP', database: 'Database', ssh: 'SSH', terminal: 'Terminal' };
 
 /**
  * Markdown guide to the extension: protocol, the commands allowed now and the rules.
@@ -170,8 +213,10 @@ export function bridgeGuide(settings: BridgeSettings, version: string): string {
     '- HTTP: saved requests come back with their real values, tokens included. Ask the user before deleting anything.',
     '- Database: only what the open tabs show can be read; `db.connections.create` adds a connection.',
     '  Saved connections can never be listed, read or changed.',
-    '- SSH: only terminal tabs that are open in Nest can be read or typed into; sessions are never',
-    '  opened or reconnected. Everything typed is visible to the user.',
+    '- SSH: `ssh.servers.list` shows saved servers without their passwords or keys; `ssh.servers.create`',
+    '  adds one. `ssh.tabs.open` opens a terminal on a server. Everything typed is visible to the user.',
+    '- Terminal: consoles of this computer (`terminal.tabs.open`, with `admin: true` for an administrator',
+    '  console: the user approves it in Windows). Everything typed is visible to the user.',
     '',
     '## Examples',
     '',
@@ -193,14 +238,20 @@ export function normalizeBridgeSettings(input: unknown, base: BridgeSettings = D
       http: flag(scopes.http, base.scopes.http),
       database: flag(scopes.database, base.scopes.database),
       ssh: flag(scopes.ssh, base.scopes.ssh),
+      terminal: flag(scopes.terminal, base.scopes.terminal),
     },
   };
 }
 
 /** How long the main process waits for the renderer to answer a command. */
 export function commandTimeoutMs(command: string, args: Record<string, unknown>): number {
-  if (command === 'ssh.tabs.run') return clampInt(args.timeoutMs, 10_000, 500, 60_000) + 5_000;
+  if (command === 'ssh.tabs.run' || command === 'terminal.tabs.run') return clampInt(args.timeoutMs, 10_000, 500, 60_000) + 5_000;
+  // An administrator console waits for the user to answer the Windows prompt.
+  if (command === 'terminal.tabs.open' && args.admin === true) return 130_000;
+  if (command === 'terminal.tabs.open' || command === 'terminal.tabs.reconnect') return 45_000;
   if (command === 'db.connections.create' && args.test === true) return 45_000;
+  if (command === 'ssh.tabs.open' || command === 'ssh.tabs.reconnect') return 45_000;
+  if (command === 'ssh.servers.create' && (args.test === true || args.open === true)) return 70_000;
   return 20_000;
 }
 

@@ -36,10 +36,10 @@ export function extensionManifest(options: Pick<ExtensionOptions, 'pipePath' | '
     name: 'nest',
     display_name: 'Nest',
     version: options.version,
-    description: 'Use the Nest app from Claude: HTTP requests, open database tabs and open SSH terminals.',
+    description: 'Use the Nest app from Claude: HTTP requests, open database tabs, SSH terminals and local consoles.',
     long_description:
       'Connects Claude to the Nest desktop app while it runs. Saved requests can be read and changed, ' +
-      'saved database connections cannot be read or changed, and SSH only reaches terminal tabs that are open. The Extension switches ' +
+      'saved database connections cannot be read or changed, and SSH server passwords and keys are never shown. The Extension switches ' +
       'in Nest turn access on and off at once.',
     author: { name: 'Nest' },
     ...(withIcon ? { icon: 'icon.png' } : {}),

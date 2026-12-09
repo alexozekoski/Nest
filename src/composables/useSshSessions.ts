@@ -1,6 +1,8 @@
 import { computed, reactive, ref } from 'vue';
 import { api } from '@/api';
 import type { AppEvent, SshSessionInfo, TerminalSize } from '@/shared/types';
+import { terminalOf } from '@/bridge/registry';
+import { isLocalId } from '@/shared/localTerminal';
 import { createId } from '@/utils/id';
 
 export type SshTabStatus = 'connecting' | 'connected' | 'closed' | 'error';
@@ -14,6 +16,10 @@ export interface SshTab {
   status: SshTabStatus;
   error?: string;
   info?: SshSessionInfo;
+  /** Screen text saved by the previous Nest session, shown before the new connection. */
+  restoredScreen?: string;
+  /** `false` for a restored tab that waits for Enter (administrator consoles). */
+  autoStart?: boolean;
 }
 
 /** Receives the output of a session. */
@@ -23,7 +29,13 @@ export interface SessionListener {
 }
 
 const tabs = ref<SshTab[]>([]);
+/** Selected tab of the SSH workspace. */
 const activeId = ref<string | null>(null);
+/** Selected tab of the Terminal workspace (consoles of this computer, `local:` ids). */
+const activeLocalId = ref<string | null>(null);
+
+/** The selection of the workspace a tab belongs to. */
+const activeFor = (serverId: string) => (isLocalId(serverId) ? activeLocalId : activeId);
 const listeners = new Map<string, SessionListener>();
 
 function tabBySession(sessionId: string): SshTab | undefined {
@@ -34,8 +46,79 @@ function tabBySession(sessionId: string): SshTab | undefined {
 function openTab(serverId: string): SshTab {
   const tab = reactive<SshTab>({ id: createId(), serverId, sessionId: '', status: 'connecting' });
   tabs.value.push(tab);
-  activeId.value = tab.id;
+  activeFor(serverId).value = tab.id;
+  schedulePersist();
   return tab;
+}
+
+/* ------------------------------------------------------------ Saved tabs */
+/*
+ * The open tabs and what their screens show are saved (encrypted, by the main process) a moment
+ * after they change, and come back when Nest starts: the screen text first, then a new
+ * connection. Administrator consoles wait for Enter, so the Windows prompt never appears unasked.
+ */
+
+/** Lines of screen and scrollback saved per tab. */
+const SAVED_LINES = 2000;
+const PERSIST_DELAY_MS = 2000;
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let restored = false;
+
+function snapshot() {
+  return {
+    tabs: tabs.value.map((tab) => ({
+      id: tab.id,
+      serverId: tab.serverId,
+      screen: terminalOf(tab.id)?.read(SAVED_LINES).lines.join('\n') ?? tab.restoredScreen ?? '',
+    })),
+    activeId: activeId.value ?? activeLocalId.value,
+  };
+}
+
+function persistNow(): void {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = null;
+  if (!restored) return; // never overwrite the saved tabs before they were restored
+  void api.ssh.saveTabs(snapshot()).catch(() => undefined);
+}
+
+/** Saves the tabs a moment after the last change (new output, opened or closed tab). */
+function schedulePersist(): void {
+  if (persistTimer) return;
+  persistTimer = setTimeout(persistNow, PERSIST_DELAY_MS);
+}
+
+/**
+ * Reopens the tabs of the previous session, once. `exists` tells which saved servers still
+ * exist; tabs of deleted servers are dropped.
+ */
+async function restore(exists: (serverId: string) => boolean): Promise<void> {
+  if (restored) return;
+  try {
+    const saved = await api.ssh.loadTabs();
+    for (const item of saved.tabs) {
+      if (!exists(item.serverId) || tabs.value.some((t) => t.id === item.id)) continue;
+      const admin = isLocalId(item.serverId) && item.serverId.endsWith(':admin');
+      tabs.value.push(
+        reactive<SshTab>({
+          id: item.id,
+          serverId: item.serverId,
+          sessionId: '',
+          status: admin ? 'closed' : 'connecting',
+          restoredScreen: item.screen,
+          autoStart: !admin,
+        }),
+      );
+    }
+    for (const local of [false, true]) {
+      const selected = local ? activeLocalId : activeId;
+      if (selected.value) continue;
+      const own = tabs.value.filter((t) => isLocalId(t.serverId) === local);
+      selected.value = own.find((t) => t.id === saved.activeId)?.id ?? own[0]?.id ?? null;
+    }
+  } finally {
+    restored = true;
+  }
 }
 
 /** Connects (or reconnects) a tab. Output is delivered to `listener`. */
@@ -77,8 +160,16 @@ async function closeTab(id: string): Promise<void> {
   const index = tabs.value.findIndex((t) => t.id === id);
   if (index < 0) return;
   const [tab] = tabs.value.splice(index, 1);
-  if (activeId.value === id) activeId.value = tabs.value[Math.min(index, tabs.value.length - 1)]?.id ?? null;
+  const selected = activeFor(tab.serverId);
+  if (selected.value === id) {
+    // Select the neighbour in the same workspace.
+    const local = isLocalId(tab.serverId);
+    const own = tabs.value.filter((t) => isLocalId(t.serverId) === local);
+    const before = tabs.value.slice(0, index).filter((t) => isLocalId(t.serverId) === local).length;
+    selected.value = own[Math.min(before, own.length - 1)]?.id ?? null;
+  }
   listeners.delete(tab.sessionId);
+  schedulePersist();
   await disconnect(tab).catch(() => undefined);
 }
 
@@ -86,6 +177,7 @@ async function closeTab(id: string): Promise<void> {
 function handleEvent(event: AppEvent): void {
   if (event.type === 'ssh-data') {
     listeners.get(event.sessionId)?.data(event.data);
+    schedulePersist();
   } else if (event.type === 'ssh-closed') {
     const tab = tabBySession(event.sessionId);
     if (tab) {
@@ -101,5 +193,5 @@ const activeTab = computed(() => tabs.value.find((t) => t.id === activeId.value)
 
 /** SSH terminal tabs and the routing of their output. */
 export function useSshSessions() {
-  return { tabs, activeId, activeTab, openTab, connect, write, resize, disconnect, closeTab, handleEvent };
+  return { tabs, activeId, activeLocalId, activeTab, openTab, connect, write, resize, disconnect, closeTab, handleEvent, restore, schedulePersist, persistNow };
 }

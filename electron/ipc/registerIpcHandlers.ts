@@ -11,6 +11,8 @@ import { errorMessage } from '../database/DatabaseDriver';
 import type { HttpClient } from '../http/HttpClient';
 import type { ImportService } from '../import/ImportService';
 import type { SshManager } from '../ssh/SshManager';
+import type { LocalTerminalManager } from '../terminal/LocalTerminalManager';
+import { isLocalId } from '../../src/shared/localTerminal';
 import type { ConnectionRepository } from '../storage/ConnectionRepository';
 import { IMAGE_EXTENSIONS, readImageFile } from '../storage/images';
 import type { RequestRepository } from '../storage/RequestRepository';
@@ -18,6 +20,7 @@ import type { SshCommandRepository } from '../storage/SshCommandRepository';
 import type { SshHistoryRepository } from '../storage/SshHistoryRepository';
 import { MAX_PRIVATE_KEY_LENGTH } from '../storage/SshServerRepository';
 import type { SshServerRepository } from '../storage/SshServerRepository';
+import type { TerminalTabsRepository } from '../storage/TerminalTabsRepository';
 import { writeFileAtomic } from '../storage/atomicWrite';
 import { NEST_EXPORT_EXTENSION } from '../transfer/nestArchive';
 import type { TransferService } from '../transfer/TransferService';
@@ -32,6 +35,10 @@ export interface IpcServices {
   sshHistory: SshHistoryRepository;
   sshCommands: SshCommandRepository;
   ssh: SshManager;
+  /** Local consoles (Command Prompt, PowerShell, the user's shell), shown as terminal tabs. */
+  terminals: LocalTerminalManager;
+  /** Open terminal tabs and their screens, restored at start. */
+  terminalTabs: TerminalTabsRepository;
   bridge: BridgeService;
   /** Where Nest's compiled main-process files are, and its icon (for the Claude extension). */
   claudeExtension: { compiledDir: string; iconPath?: string };
@@ -51,7 +58,7 @@ type Handler<C extends IpcChannel> = (...args: IpcArgs<C>) => IpcResult<C> | Pro
  * instead of being thrown across the bridge, and so that only our own pages can call it.
  */
 export function registerIpcHandlers(services: IpcServices): void {
-  const { connections, requests, databases, http, imports, inboxDir, sshServers, sshHistory, sshCommands, ssh, bridge, claudeExtension, transfer } = services;
+  const { connections, requests, databases, http, imports, inboxDir, sshServers, sshHistory, sshCommands, ssh, terminals, terminalTabs, bridge, claudeExtension, transfer } = services;
 
   const isTrustedSender = (event: IpcMainInvokeEvent): boolean => {
     const url = event.senderFrame?.url ?? '';
@@ -184,10 +191,16 @@ export function registerIpcHandlers(services: IpcServices): void {
     sshCommands.clear(id);
   });
   handle('ssh:test', (server) => ssh.test(server));
-  handle('ssh:connect', (serverId, sessionId, size) => ssh.connect(serverId, sessionId, size));
-  handle('ssh:write', (sessionId, data) => ssh.write(sessionId, data));
-  handle('ssh:resize', (sessionId, size) => ssh.resize(sessionId, size));
-  handle('ssh:disconnect', (sessionId) => ssh.disconnect(sessionId));
+  // Terminal tabs are SSH sessions or local consoles (`local:` ids); both share these channels.
+  handle('ssh:connect', (serverId, sessionId, size) =>
+    isLocalId(serverId) ? terminals.open(serverId, sessionId, size) : ssh.connect(serverId, sessionId, size),
+  );
+  handle('ssh:write', (sessionId, data) => (terminals.has(sessionId) ? terminals.write(sessionId, data) : ssh.write(sessionId, data)));
+  handle('ssh:resize', (sessionId, size) => (terminals.has(sessionId) ? terminals.resize(sessionId, size) : ssh.resize(sessionId, size)));
+  handle('ssh:disconnect', (sessionId) => (terminals.has(sessionId) ? terminals.close(sessionId) : ssh.disconnect(sessionId)));
+  handle('terminal:profiles', () => terminals.profiles());
+  handle('terminal:loadTabs', () => terminalTabs.load());
+  handle('terminal:saveTabs', (state) => terminalTabs.save(state));
   handle('ssh:forgetHostKey', (server) => ssh.forgetHostKey(server));
   handle('ssh:checkKey', (privateKey, passphrase) => ssh.checkKey(privateKey, passphrase));
   handle('ssh:pickKeyFile', async () => {

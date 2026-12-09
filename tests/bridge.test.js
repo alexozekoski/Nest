@@ -184,12 +184,16 @@ const SECRETS = ['hunter2', 'K-123', 'T-9', 'abc.def', 'xyz', 'sid=1', 's3cr3t',
     assert.ok(all.includes('help') && all.includes('db.connections.create') && all.includes('ssh.tabs.run'));
     assert.ok(!all.some((c) => /connections\.(list|get|update|delete)/.test(c)), 'no command reads or changes saved connections');
     assert.deepEqual(B.allowedCommands({ enabled: false, scopes: { http: true, database: true, ssh: true } }), []);
-    const noSsh = B.allowedCommands({ enabled: true, scopes: { http: true, database: true, ssh: false } });
-    assert.ok(!noSsh.some((c) => c.startsWith('ssh.')) && noSsh.includes('help'));
+    const noSsh = B.allowedCommands({ enabled: true, scopes: { http: true, database: true, ssh: false, terminal: true } });
+    assert.ok(!noSsh.some((c) => c.startsWith('ssh.')) && noSsh.includes('help') && noSsh.includes('terminal.tabs.run'));
+    const noTerminal = B.allowedCommands({ enabled: true, scopes: { http: true, database: true, ssh: true, terminal: false } });
+    assert.ok(!noTerminal.some((c) => c.startsWith('terminal.')) && noTerminal.includes('ssh.tabs.run'));
+    assert.equal(B.commandScope('terminal.tabs.open'), 'terminal');
+    assert.equal(B.commandTimeoutMs('terminal.tabs.open', { admin: true }), 130000);
     assert.equal(B.commandScope('db.tabs.get'), 'database');
     assert.equal(B.commandScope('help'), null);
     assert.equal(B.commandScope('toString'), undefined);
-    assert.deepEqual(B.normalizeBridgeSettings({ enabled: 'yes', scopes: { ssh: false } }), { enabled: true, scopes: { http: true, database: true, ssh: false } });
+    assert.deepEqual(B.normalizeBridgeSettings({ enabled: 'yes', scopes: { ssh: false } }), { enabled: true, scopes: { http: true, database: true, ssh: false, terminal: true } });
   });
 
   /* ---------------------------- Terminal input ---------------------------- */
@@ -382,7 +386,7 @@ const SECRETS = ['hunter2', 'K-123', 'T-9', 'abc.def', 'xyz', 'sid=1', 's3cr3t',
     }
     // The choice is saved.
     const again = service({ settings: JSON.parse(fs.readFileSync(t.settingsFile, 'utf8')) });
-    assert.deepEqual(again.svc.status().scopes, { http: true, database: true, ssh: false });
+    assert.deepEqual(again.svc.status().scopes, { http: true, database: true, ssh: false, terminal: true });
     assert.equal(again.svc.status().enabled, false);
   });
 

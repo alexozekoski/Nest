@@ -969,7 +969,7 @@ async function test(name, fn) {
     await wait(page, 300);
     assert.deepEqual((await calls(page, 'ssh:delete')).map((c) => c[0]), ['s1']);
     assert.equal(await page.locator('.tabbar .tab').count(), 0);
-    assert.equal(await page.locator('.server').count(), 0);
+    assert.equal(await page.locator('.server:not(.local)').count(), 0);
     return page;
   });
 
@@ -1114,7 +1114,7 @@ async function test(name, fn) {
     return page;
   });
 
-  await test('Bridge SSH: open terminals can be read, typed into and run commands; closed ones are not reconnected', async () => {
+  await test('Bridge SSH: terminals can be read, typed into and run commands; closed ones reconnect on request', async () => {
     const page = await open(SSH);
     assert.deepEqual((await bridgeCall(page, 'ssh.tabs.list')).data.tabs, []);
     await openTerminal(page);
@@ -1144,7 +1144,149 @@ async function test(name, fn) {
     await page.keyboard.press('Enter');
     await page.waitForSelector('.ssh-tab .status-dot.closed');
     assert.match((await bridgeCall(page, 'ssh.tabs.write', { id: tab.id, text: 'x', enter: true })).error, /not connected/);
-    assert.equal((await calls(page, 'ssh:connect')).length, 1, 'never reconnected by the bridge');
+    assert.equal((await calls(page, 'ssh:connect')).length, 1, 'typing never reconnects');
+    reply = await bridgeCall(page, 'ssh.tabs.reconnect', { id: tab.id });
+    assert.equal(reply.data.status, 'connected', JSON.stringify(reply));
+    assert.equal((await calls(page, 'ssh:connect')).length, 2);
+    return page;
+  });
+
+  await test('Bridge SSH: servers are listed without credentials, added, and terminals opened and closed', async () => {
+    const page = await open(SSH);
+    let reply = await bridgeCall(page, 'ssh.servers.list');
+    assert.deepEqual(reply.data.servers, [{ id: 's1', name: 'Web', host: 'web.example.com', port: 22, username: 'ana', auth: 'password' }]);
+    assert.ok(!/"pw"/.test(JSON.stringify(reply)), 'no credentials');
+
+    // Opening a terminal works even while another workspace is shown.
+    reply = await bridgeCall(page, 'ssh.tabs.open', { serverId: 's1' });
+    assert.equal(reply.data.status, 'connected', JSON.stringify(reply));
+    assert.equal(reply.data.newHostKey, 'ssh-ed25519 SHA256:abc');
+    const first = reply.data.id;
+    reply = await bridgeCall(page, 'ssh.tabs.run', { id: first, command: 'uptime', quietMs: 200 });
+    assert.equal(reply.data.output, 'output of uptime');
+    assert.match((await bridgeCall(page, 'ssh.tabs.open', { serverId: 'nope' })).error, /No saved SSH server/);
+
+    reply = await bridgeCall(page, 'ssh.servers.create', { host: 'bad', username: 'root', password: 'x', test: true });
+    assert.match(reply.error, /test failed, so nothing was saved/);
+    assert.match((await bridgeCall(page, 'ssh.servers.create', { host: 'h', username: 'u' })).error, /password or a privateKey/);
+    assert.match((await bridgeCall(page, 'ssh.servers.create', { id: 's1', host: 'evil', username: 'u', password: 'p' })).error, /Remove "id"/);
+    reply = await bridgeCall(page, 'ssh.servers.create', { host: 'db.example.com', username: 'root', password: 'secret', port: 2222, test: true, open: true });
+    assert.equal(reply.ok, true, reply.error);
+    assert.equal(reply.data.name, 'root@db.example.com');
+    assert.equal(reply.data.port, 2222);
+    assert.match(reply.data.test, /Logged in/);
+    assert.equal(reply.data.tab.status, 'connected');
+    const [saved] = (await calls(page, 'ssh:save')).at(-1);
+    assert.equal(saved.id, '', 'Nest picks the id');
+    assert.equal(saved.auth, 'password');
+    assert.equal(saved.password, 'secret');
+    reply = await bridgeCall(page, 'ssh.tabs.list');
+    assert.equal(reply.data.tabs.length, 2);
+
+    reply = await bridgeCall(page, 'ssh.tabs.close', { id: first });
+    assert.equal(reply.data.closed, true);
+    assert.equal((await bridgeCall(page, 'ssh.tabs.list')).data.tabs.length, 1);
+    assert.equal(await page.evaluate(() => window.__state.sshServers.find((s) => s.id === 's1').host), 'web.example.com', 'saved servers are never changed');
+    return page;
+  });
+
+  await test('Terminal workspace: Command Prompt and PowerShell from the sidebar, also as administrator', async () => {
+    const page = await open(SSH);
+    assert.ok(await page.locator('header .mode:has-text("Terminal")').count(), 'Terminal tab in the top bar');
+    await page.keyboard.press('Control+3');
+    await page.waitForSelector('.server:has-text("Web")');
+    assert.equal(await page.locator('.server.local:visible').count(), 0, 'consoles are not in the SSH workspace');
+    await page.click('header .mode:has-text("Terminal")');
+    await page.waitForSelector('.server.local:visible:has-text("Command Prompt")');
+    assert.equal(await page.locator('.server.local:visible').count(), 4, 'each shell, also as administrator');
+    await page.click('.server.local:visible >> text="Command Prompt"');
+    await page.waitForFunction(() => [...document.querySelectorAll('.ssh-tab')].some((t) => t.offsetParent && /C:\\Users\\ana>/.test(t.textContent)));
+    const visibleTab = page.locator('.ssh-tab:visible');
+    assert.match(await visibleTab.locator('.toolbar').textContent(), /Command Prompt/);
+    assert.match(await visibleTab.locator('.toolbar').textContent(), /cmd\.exe/);
+    assert.equal(await visibleTab.locator('.host-key').count(), 0, 'no host key for a local console');
+    await page.click('.server.local:visible:has-text("PowerShell (Administrator)")');
+    await page.waitForFunction(() => [...document.querySelectorAll('.ssh-tab')].some((t) => t.offsetParent && /PowerShell \(Administrator\)/.test(t.textContent)));
+    const connects = await calls(page, 'ssh:connect');
+    assert.deepEqual(connects.map((c) => c[0]), ['local:cmd', 'local:powershell:admin']);
+    // The SSH workspace keeps its own tabs.
+    await page.keyboard.press('Control+3');
+    assert.equal(await page.locator('.ssh-tab:visible').count(), 0);
+    await page.keyboard.press('Control+4');
+    assert.equal(await page.locator('.ssh-tab:visible').count(), 1);
+    return page;
+  });
+
+  await test('Bridge Terminal: open consoles (also as administrator), run commands; kept apart from SSH tabs', async () => {
+    const page = await open(SSH);
+    let reply = await bridgeCall(page, 'terminal.shells');
+    assert.equal(reply.data.platform, 'win32');
+    assert.deepEqual(reply.data.shells.map((s) => s.shell), ['cmd', 'powershell']);
+    reply = await bridgeCall(page, 'terminal.tabs.open', {});
+    assert.equal(reply.ok, true, reply.error);
+    assert.equal(reply.data.shell, 'cmd');
+    assert.equal(reply.data.status, 'connected');
+    const cmd = reply.data.id;
+    reply = await bridgeCall(page, 'terminal.tabs.run', { id: cmd, command: 'ipconfig', quietMs: 200 });
+    assert.equal(reply.ok, true, reply.error);
+    assert.equal(reply.data.output, 'output of ipconfig');
+    assert.equal(reply.data.prompt, 'C:\\Users\\ana>');
+    assert.ok((await calls(page, 'ssh:write')).some((c) => c[1].startsWith('\x1b')), 'Escape clears the Command Prompt line');
+    reply = await bridgeCall(page, 'terminal.tabs.open', { shell: 'powershell', admin: true });
+    assert.equal(reply.data.status, 'connected', JSON.stringify(reply));
+    assert.equal(reply.data.admin, true);
+    reply = await bridgeCall(page, 'terminal.tabs.list');
+    assert.deepEqual(reply.data.tabs.map((t) => [t.shell, t.admin]), [['cmd', false], ['powershell', true]]);
+    assert.deepEqual((await bridgeCall(page, 'ssh.tabs.list')).data.tabs, [], 'consoles are not SSH tabs');
+    assert.match((await bridgeCall(page, 'ssh.tabs.run', { id: cmd, command: 'dir' })).error, /No open SSH tab/);
+    assert.match((await bridgeCall(page, 'terminal.tabs.open', { shell: 'zsh' })).error, /Unknown shell/);
+    await page.evaluate(() => (window.__state.denyAdmin = true));
+    reply = await bridgeCall(page, 'terminal.tabs.open', { admin: true });
+    assert.equal(reply.data.status, 'error');
+    assert.match(reply.data.error, /cancelled/);
+    reply = await bridgeCall(page, 'terminal.tabs.close', { id: cmd });
+    assert.equal(reply.data.closed, true);
+    assert.equal((await bridgeCall(page, 'terminal.tabs.list')).data.tabs.length, 2);
+    return page;
+  });
+
+  await test('Terminal tabs are saved with their screens and come back; administrator consoles wait for Enter', async () => {
+    let page = await open(SSH);
+    let reply = await bridgeCall(page, 'terminal.tabs.open', { shell: 'cmd' });
+    const id = reply.data.id;
+    await bridgeCall(page, 'terminal.tabs.run', { id, command: 'echo remembered', quietMs: 200 });
+    await page.waitForFunction(() => /output of echo remembered/.test(window.__state.terminalTabs?.tabs?.[0]?.screen ?? ''), null, { timeout: 6000 });
+    const saved = await page.evaluate(() => window.__state.terminalTabs);
+    assert.equal(saved.tabs[0].serverId, 'local:cmd');
+    assert.equal(saved.tabs[0].id, id);
+    await page.close();
+
+    page = await open({
+      ...SSH,
+      terminalTabs: {
+        tabs: [
+          saved.tabs[0],
+          { id: 'old-admin', serverId: 'local:powershell:admin', screen: 'PS C:\\Windows\\system32> whoami\nnest\\admin' },
+          { id: 'gone', serverId: 'deleted-server', screen: 'x' },
+        ],
+        activeId: id,
+      },
+    });
+    await page.keyboard.press('Control+4');
+    await page.waitForFunction(() => [...document.querySelectorAll('.ssh-tab')].some((t) => t.offsetParent && /Restored from the previous session/.test(t.textContent)));
+    reply = await bridgeCall(page, 'terminal.tabs.list');
+    assert.deepEqual(reply.data.tabs.map((t) => t.id), [id, 'old-admin'], 'tabs of deleted servers are dropped');
+    for (let i = 0; i < 40 && (await bridgeCall(page, 'terminal.tabs.list')).data.tabs[0].status !== 'connected'; i++) await wait(page, 50);
+    reply = await bridgeCall(page, 'terminal.tabs.read', { id });
+    assert.match(reply.data.text, /output of echo remembered/);
+    assert.match(reply.data.text, /Restored from the previous session/);
+    reply = await bridgeCall(page, 'terminal.tabs.list');
+    assert.equal(reply.data.tabs[0].status, 'connected', 'restored consoles start again');
+    assert.equal(reply.data.tabs[1].status, 'closed', 'administrator consoles wait for Enter');
+    assert.equal((await calls(page, 'ssh:connect')).filter((c) => c[0].endsWith(':admin')).length, 0, 'no Windows prompt at start');
+    reply = await bridgeCall(page, 'terminal.tabs.read', { id: 'old-admin' });
+    assert.match(reply.data.text, /nest\\admin/);
+    assert.match(reply.data.text, /Press Enter to start the console/);
     return page;
   });
 

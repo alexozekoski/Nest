@@ -272,6 +272,27 @@ start with a space and the terminal is not on the alternate screen. History entr
 `SshHistoryRepository` (`ssh-history.json`, 500 per server, duplicates merged). Inserting an entry
 sends <kbd>Ctrl</kbd>+<kbd>E</kbd>, <kbd>Ctrl</kbd>+<kbd>U</kbd> and the text (readline: replace the line).
 
+**Local consoles** (the Terminal workspace: `SshWorkspace` with `local`, so each workspace shows
+only its own tabs and keeps its own selected tab). Terminal tabs whose server id starts with `local:` (`local:cmd`,
+`local:powershell:admin`, `local:shell`…; `src/shared/localTerminal.ts`) are consoles of this
+computer. `ssh:connect` / `write` / `resize` / `disconnect` route them to
+`electron/terminal/LocalTerminalManager.ts`, which runs the shell in a pseudo-terminal
+([@lydell/node-pty](https://www.npmjs.com/package/@lydell/node-pty): ConPTY on Windows) and emits the
+same `ssh-data` / `ssh-closed` events, so `SshTerminalTab`, the history and saved commands work
+unchanged. In the renderer, `useSshServers().getServer()` returns a stand-in server for these ids.
+
+Administrator consoles on Windows (`electron/terminal/elevated.ts`): Nest listens on a random named
+pipe, starts `elevatedHost.js` with its own executable in Node mode through
+`Start-Process -Verb RunAs` (the UAC prompt), and the helper connects back with a one-time token,
+runs Command Prompt or PowerShell in a pseudo-terminal and relays it as JSON lines. On macOS and
+Linux the administrator console is `sudo -i` in a normal pseudo-terminal.
+
+**Saved tabs.** `useSshSessions` saves the open tabs and the last 2000 lines of each screen
+(through the registry's terminal readers) two seconds after a change, via `terminal:saveTabs`;
+`TerminalTabsRepository` keeps them in memory and writes `terminal-tabs.json` (encrypted) shortly
+after, and on quit. At start `SshWorkspace` restores them: each tab prints its saved text, then
+connects again, except administrator consoles, which wait for Enter.
+
 ## SQL autocompletion
 
 `src/shared/sqlComplete.ts` is a pure function: from the editor text, the caret and a description

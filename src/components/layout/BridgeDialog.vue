@@ -87,7 +87,13 @@ const AREAS: { scope: BridgeScope; label: string; icon: string; description: str
     icon: 'database',
     description: 'Read what the open tabs show, and add new connections. Saved connections cannot be read or changed.',
   },
-  { scope: 'ssh', label: 'SSH', icon: 'terminal', description: 'Read and type into the terminal tabs that are open.' },
+  { scope: 'ssh', label: 'SSH', icon: 'server', description: 'Add servers, open terminals, read them and run commands. Server passwords and keys are never shown.' },
+  {
+    scope: 'terminal',
+    label: 'Terminal',
+    icon: 'terminal',
+    description: 'Open consoles of this computer (Command Prompt, PowerShell, shell) and run commands. Administrator consoles need your approval.',
+  },
 ];
 
 const { status, activity, load, configure } = useBridge();

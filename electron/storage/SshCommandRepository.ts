@@ -15,6 +15,17 @@ export const DEFAULT_SSH_COMMANDS: readonly SshSavedCommand[] = [
   { id: 'default-files-by-size', name: 'Files by size', command: 'ls -lhS' },
 ];
 
+/** Defaults of the local consoles (`local:cmd`, `local:powershell:admin`...; see localTerminal.ts). */
+const LOCAL_DEFAULTS: Record<string, readonly SshSavedCommand[]> = {
+  cmd: [{ id: 'default-files-by-size', name: 'Files by size', command: 'dir /O-S' }],
+  powershell: [{ id: 'default-files-by-size', name: 'Files by size', command: 'Get-ChildItem | Sort-Object Length -Descending' }],
+};
+
+function defaultCommands(serverId: string): readonly SshSavedCommand[] {
+  const shell = /^local:(cmd|powershell)(?::admin)?$/.exec(serverId)?.[1];
+  return (shell && LOCAL_DEFAULTS[shell]) || DEFAULT_SSH_COMMANDS;
+}
+
 const MAX_COMMANDS = 200;
 const MAX_NAME_LENGTH = 120;
 export const MAX_SAVED_COMMAND_LENGTH = 4000;
@@ -34,7 +45,7 @@ export class SshCommandRepository {
   /** Saved commands of a server, in display order. */
   list(serverId: string): SshSavedCommand[] {
     const saved = this.read().servers[serverId];
-    return (saved ?? DEFAULT_SSH_COMMANDS).map((c) => ({ ...c }));
+    return (saved ?? defaultCommands(serverId)).map((c) => ({ ...c }));
   }
 
   /** Adds a command, or updates the one with the same id. Returns the updated list. */

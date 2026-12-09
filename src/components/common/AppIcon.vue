@@ -62,6 +62,7 @@ const ICONS: Record<string, IconDef> = {
   power: { paths: ['M12 2v9', 'M5.64 6.64a9 9 0 1 0 12.72 0'] },
   copy: { paths: [r(9, 9, 12, 12, 2), 'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'] },
   terminal: { paths: ['M4 17l6-5-6-5', 'M12 19h8'] },
+  shield: { paths: ['M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z'] },
   columns: { paths: [r(3, 4, 18, 16, 2), 'M9 4v16', 'M15 4v16'] },
   search: { paths: [c(11, 11, 7), 'M21 21l-4.35-4.35'] },
   check: { paths: ['M20 6 9 17l-5-5'] },

@@ -11,7 +11,7 @@ To show the engines' official logos instead, put image files in this folder name
 | MySQL / MariaDB | `mysql.svg` or `mysql.png` |
 | SQLite | `sqlite.svg` or `sqlite.png` |
 
-Then restart `npm run dev` (or rebuild with `npm run build`). Engines without a file keep the badge.
+Then restart `npm run dev` (or rebuild with `npm run build:app`). Engines without a file keep the badge.
 
 Get the images from each project's official website and follow its trademark / brand guidelines
 before distributing the app (MySQL is a trademark of Oracle; PostgreSQL and SQLite publish their

@@ -14,7 +14,8 @@ area (HTTP, Database or SSH). The dialog also shows the recent commands. The cho
 | --- | --- | --- |
 | **HTTP** | List, read, add, change and delete saved requests and collections, with their real values (tokens included) | — |
 | **Database** | Read what the **open tabs** show (table pages, SQL text and results); **add** a new connection | List, read or change saved connections; run SQL; open tabs |
-| **SSH** | List the **open terminal tabs**, read their screen, type into them, run a command and read its output | Open new terminals, connect to servers, reconnect a closed tab, read server credentials |
+| **SSH** | List saved servers (name, host, port, user); **add** a server; open a terminal on a saved server, reconnect or close it; read its screen, type into it, run a command and read its output | Read servers' passwords or keys; change or delete saved servers |
+| **Terminal** | Open consoles of this computer (Command Prompt, PowerShell, the user's shell), as administrator after the user approves it; read, type, run commands; reconnect or close them | Start other programs directly; skip the Windows permission prompt or the sudo password |
 
 Everything goes through the same code as the UI, so changes are saved (encrypted) and shown at
 once. A small notice appears for every change. Commands typed into a terminal are visible in it,
@@ -124,6 +125,11 @@ Dates are given as ISO text, big integers as text, and binary values as `{ "bina
 
 | Command | Arguments | Result |
 | --- | --- | --- |
+| `ssh.servers.list` | — | `{ servers: [{ id, name, host, port, username, auth }] }`, never passwords or keys |
+| `ssh.servers.create` | `{ host, username, name?, port?, password?, privateKey?, passphrase?, color?, test?, open? }` | `{ id, name, host, port, username, test?, tab? }`. Give a password or a private key (its text). `test: true` logs in once first and saves nothing if that fails; `open: true` also opens a terminal (`tab`, as `ssh.tabs.open` returns) |
+| `ssh.tabs.open` | `{ serverId }` | Opens a terminal tab and waits until it connects: `{ id, status, error?, newHostKey? }`. The tab opens in Nest's SSH area, even when another area is shown |
+| `ssh.tabs.reconnect` | `{ id }` | Reconnects a closed tab, as pressing Enter in it does; same answer as `ssh.tabs.open` |
+| `ssh.tabs.close` | `{ id }` | Closes the tab and ends its session |
 | `ssh.tabs.list` | — | `{ tabs: [{ id, active, status, server: { name, host, port, username } }] }` |
 | `ssh.tabs.read` | `{ id, lines? }` | `{ text, lineCount, screen: "normal" \| "alternate", status }`: the last `lines` lines (default 100, max 2000) |
 | `ssh.tabs.write` | `{ id, text?, keys?, enter? }` | Types `text`, then the `keys`, then Enter if `enter` is true |
@@ -138,7 +144,29 @@ Dates are given as ISO text, big integers as text, and binary values as `{ "bina
   after the command line. `prompt` is the line the terminal ended on.
 - `run` only accepts one line, and it is refused while a full-screen program (vim, less, htop) is
   open. Use `write` with `keys` to leave the program first.
-- Only connected tabs accept input. A closed tab is never reconnected by the extension.
+- Only connected tabs accept input; `write` and `run` never reconnect a closed tab (use
+  `ssh.tabs.reconnect`).
+- A server's host key is saved on the first connection, as in the UI; a changed host key stops the
+  connection.
+
+### Terminal (this computer)
+
+| Command | Arguments | Result |
+| --- | --- | --- |
+| `terminal.shells` | — | `{ platform, shells: [{ shell, name, command }], admin }` |
+| `terminal.tabs.open` | `{ shell?, admin? }` | Opens a console and waits until it starts: `{ id, shell, admin, status, error? }`. `shell` is `cmd` or `powershell` on Windows (default `cmd`), `shell` on macOS / Linux |
+| `terminal.tabs.list` | — | `{ tabs: [{ id, active, status, shell, admin, name }] }` |
+| `terminal.tabs.read` / `write` / `run` | as `ssh.tabs.*` | Same as the SSH commands, on console tabs |
+| `terminal.tabs.reconnect` | `{ id }` | Starts an ended console again |
+| `terminal.tabs.close` | `{ id }` | Ends the console and closes its tab |
+
+- Consoles open in Nest's **Terminal** workspace (top bar), even when another workspace is shown.
+- With `admin: true`, Windows shows its permission prompt and the command waits (up to two
+  minutes) for the user; if they decline, `status` is `error`. On macOS and Linux the console runs
+  `sudo -i`, which asks for the password in the terminal: the user types it.
+- Console tabs and SSH tabs are separate: `ssh.tabs.*` never reach a console, and `terminal.tabs.*`
+  never reach an SSH session. Each area has its own switch.
+- `run` clears the prompt with Escape in Command Prompt and PowerShell (Ctrl+U in Unix shells).
 
 ## Claude extension (MCP)
 
@@ -168,6 +196,9 @@ saved and installed again.
 
 ## Security notes
 
+- The **Terminal** area gives the assistant a console on this computer, with your rights (or
+  administrator rights once you approve the Windows prompt). Turn the area off when you do not
+  want that.
 - Only programs running on this computer can open the channel. On macOS and Linux the socket is
   restricted to your user. Any program you run can use the extension while it is on: turn it, or
   an area, off when you do not need it.

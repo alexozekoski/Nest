@@ -4,14 +4,14 @@
  * The Claude desktop app starts this file (with Nest's own executable in Node mode, see
  * ClaudeConnector.ts) and talks JSON-RPC over stdin/stdout. Every tool call is passed to the
  * running Nest over its local channel (`NEST_PIPE`: a named pipe on Windows, a Unix socket
- * elsewhere), so the extension settings and rules apply: saved database connections are out of
- * reach and SSH only reaches open terminal tabs. No network port is opened, nothing is written to disk.
+ * elsewhere), so the extension settings and rules apply: saved database connections and SSH
+ * credentials are out of reach. No network port is opened, nothing is written to disk.
  *
  * Runs without Electron APIs: only Node built-ins and the shared bridge rules.
  */
 import net from 'node:net';
 import readline from 'node:readline';
-import { BRIDGE_COMMANDS } from '../../src/shared/bridge';
+import { BRIDGE_COMMANDS, commandTimeoutMs } from '../../src/shared/bridge';
 
 const SERVER_VERSION = '1.0.0';
 const DEFAULT_PROTOCOL = '2024-11-05';
@@ -80,6 +80,25 @@ const SCHEMAS: Record<string, { properties: Json; required?: string[] }> = {
     },
     required: ['type'],
   },
+  'ssh.servers.list': { properties: {} },
+  'ssh.servers.create': {
+    properties: {
+      host: text('Host name or IP address.'),
+      username: text('User to log in as.'),
+      name: text('Server name (default user@host).'),
+      port: int('Port (default 22).'),
+      password: text('Password (or give privateKey).'),
+      privateKey: text('Private key text (OpenSSH, PEM or PuTTY .ppk), instead of a password.'),
+      passphrase: text('Passphrase of an encrypted private key.'),
+      color: text('Hex color, e.g. #3b82f6.'),
+      test: { type: 'boolean', description: 'Log in once first; nothing is saved if it fails.' },
+      open: { type: 'boolean', description: 'Also open a terminal tab on it.' },
+    },
+    required: ['host', 'username'],
+  },
+  'ssh.tabs.open': { properties: { serverId: text('Saved server id (see nest_ssh_servers_list).') }, required: ['serverId'] },
+  'ssh.tabs.reconnect': { properties: { id: text('Terminal tab id.') }, required: ['id'] },
+  'ssh.tabs.close': { properties: { id: text('Terminal tab id.') }, required: ['id'] },
   'ssh.tabs.list': { properties: {} },
   'ssh.tabs.read': { properties: { id: text('Terminal tab id.'), lines: int('Last lines to read (default 100, max 2000).') }, required: ['id'] },
   'ssh.tabs.write': {
@@ -100,6 +119,35 @@ const SCHEMAS: Record<string, { properties: Json; required?: string[] }> = {
     },
     required: ['id', 'command'],
   },
+  'terminal.shells': { properties: {} },
+  'terminal.tabs.open': {
+    properties: {
+      shell: text('cmd or powershell on Windows; shell on macOS / Linux. Default: the first one.'),
+      admin: { type: 'boolean', description: 'Open as administrator: the user must approve it (Windows prompt, or the sudo password).' },
+    },
+  },
+  'terminal.tabs.list': { properties: {} },
+  'terminal.tabs.read': { properties: { id: text('Console tab id.'), lines: int('Last lines to read (default 100, max 2000).') }, required: ['id'] },
+  'terminal.tabs.write': {
+    properties: {
+      id: text('Console tab id.'),
+      text: text('Text to type.'),
+      keys: { description: 'Key name or list: enter, tab, escape, backspace, up, down, left, right, ctrl+c…', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+      enter: { type: 'boolean', description: 'Press Enter at the end.' },
+    },
+    required: ['id'],
+  },
+  'terminal.tabs.run': {
+    properties: {
+      id: text('Console tab id.'),
+      command: text('One line to run at the console prompt.'),
+      timeoutMs: int('Most time to wait for output (default 10000, max 60000).'),
+      quietMs: int('Stop after this long without output (default 800).'),
+    },
+    required: ['id', 'command'],
+  },
+  'terminal.tabs.reconnect': { properties: { id: text('Console tab id.') }, required: ['id'] },
+  'terminal.tabs.close': { properties: { id: text('Console tab id.') }, required: ['id'] },
 };
 
 const toolName = (command: string) => `nest_${command.replace(/\./g, '_')}`;
@@ -177,7 +225,7 @@ export async function handleMessage(message: Json): Promise<Json | null> {
         serverInfo: { name: 'nest', version: SERVER_VERSION },
         instructions:
           'Tools for the Nest desktop app while it runs: saved HTTP requests (with their real values), ' +
-          'what open database tabs show (saved connections are never readable), and open SSH terminal tabs (read, type, run). ' +
+          'what open database tabs show (saved connections are never readable), SSH (list servers without credentials, add a server, open terminals, read, type, run) and consoles of this computer (Command Prompt, PowerShell, shell; administrator after the user approves). ' +
           'Call nest_help first to see what is allowed right now. Ask the user before deleting anything.',
       });
     case 'ping':
@@ -189,7 +237,7 @@ export async function handleMessage(message: Json): Promise<Json | null> {
       if (!tool) return fail(-32602, `Unknown tool: ${String(params.name)}`);
       const args = params.arguments && typeof params.arguments === 'object' ? (params.arguments as Json) : {};
       try {
-        const data = await callBridge(tool.command, args);
+        const data = await callBridge(tool.command, args, undefined, Math.max(ANSWER_TIMEOUT_MS, commandTimeoutMs(tool.command, args) + 10_000));
         return reply({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
       } catch (error) {
         return reply({ content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true });

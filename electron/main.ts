@@ -15,6 +15,9 @@ import type { MenuItemConstructorOptions } from 'electron';
 import { APP_EVENT_CHANNEL } from '../src/shared/ipc';
 import type { AppEvent } from '../src/shared/types';
 import { BridgeService } from './bridge/BridgeService';
+import { spawnElevated } from './terminal/elevated';
+import { LocalTerminalManager } from './terminal/LocalTerminalManager';
+import { TerminalTabsRepository } from './storage/TerminalTabsRepository';
 import { bridgePipePath } from './bridge/pipe';
 import { ConnectionManager } from './database/ConnectionManager';
 import { errorMessage } from './database/DatabaseDriver';
@@ -47,7 +50,9 @@ let connectionManager: ConnectionManager | null = null;
 let importService: ImportService | null = null;
 let inboxWatcher: InboxWatcher | null = null;
 let sshManager: SshManager | null = null;
+let localTerminals: LocalTerminalManager | null = null;
 let sshHistoryStore: SshHistoryRepository | null = null;
+let terminalTabsStore: TerminalTabsRepository | null = null;
 let bridge: BridgeService | null = null;
 
 /* Events for the renderer are queued until its page has loaded. */
@@ -186,6 +191,7 @@ function createWindow(): void {
     rendererReady = false;
     // A (re)loaded page has no terminal tabs: close the SSH sessions the previous page had open.
     sshManager?.disconnectAll();
+    localTerminals?.closeAll();
     bridge?.rendererReset();
   });
   webContents.on('did-finish-load', () => {
@@ -310,6 +316,8 @@ if (!app.requestSingleInstanceLock()) {
     sshHistoryStore = sshHistory;
     const sshCommands = new SshCommandRepository(path.join(userData, 'ssh-commands.json'), cipher);
     const knownHosts = new KnownHosts(path.join(userData, 'ssh-known-hosts.json'), cipher);
+    const terminalTabs = new TerminalTabsRepository(path.join(userData, 'terminal-tabs.json'), cipher);
+    terminalTabsStore = terminalTabs;
     for (const [file, store] of [
       ['connections.json', connections],
       ['requests.json', requests],
@@ -328,6 +336,10 @@ if (!app.requestSingleInstanceLock()) {
     connectionManager = new ConnectionManager((id) => connections.get(id));
     importService = new ImportService(connections, requests);
     sshManager = new SshManager(sshServers, knownHosts, emitToRenderer);
+    localTerminals = new LocalTerminalManager(emitToRenderer, {
+      elevate: (shell, size, cwd) =>
+        spawnElevated(shell, size, cwd, { execPath: process.execPath, helperPath: path.join(__dirname, 'terminal', 'elevatedHost.js') }),
+    });
     const inboxDir = resolveInboxDir();
     bridge = new BridgeService({
       pipePath: resolveBridgePipe(),
@@ -347,6 +359,8 @@ if (!app.requestSingleInstanceLock()) {
       sshHistory,
       sshCommands,
       ssh: sshManager,
+      terminals: localTerminals,
+      terminalTabs,
       bridge,
       claudeExtension: { compiledDir: path.join(__dirname, '..'), iconPath: path.join(app.getAppPath(), 'build', 'icon.png') },
       transfer: new TransferService({ connections, requests, sshServers, sshCommands, knownHosts, appVersion: app.getVersion() }),
@@ -375,8 +389,10 @@ if (!app.requestSingleInstanceLock()) {
     inboxWatcher?.stop();
     void bridge?.stop();
     sshManager?.disconnectAll();
+    localTerminals?.closeAll();
     try {
       sshHistoryStore?.flush(); // the history is saved with a short delay; write what is pending
+      terminalTabsStore?.flush();
     } catch (error) {
       console.error('[storage] Could not save the SSH command history:', error);
     }

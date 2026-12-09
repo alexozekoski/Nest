@@ -90,7 +90,8 @@ const isMac = window.nest?.platform === 'darwin';
 const modes: { value: AppMode; label: string; icon: string; shortcut: string }[] = [
   { value: 'http', label: 'HTTP', icon: 'globe', shortcut: `${isMac ? '⌘' : 'Ctrl+'}1` },
   { value: 'database', label: 'Database', icon: 'database', shortcut: `${isMac ? '⌘' : 'Ctrl+'}2` },
-  { value: 'ssh', label: 'SSH', icon: 'terminal', shortcut: `${isMac ? '⌘' : 'Ctrl+'}3` },
+  { value: 'ssh', label: 'SSH', icon: 'server', shortcut: `${isMac ? '⌘' : 'Ctrl+'}3` },
+  { value: 'terminal', label: 'Terminal', icon: 'terminal', shortcut: `${isMac ? '⌘' : 'Ctrl+'}4` },
 ];
 
 const aboutOpen = ref(false);

@@ -343,6 +343,20 @@ export interface TerminalSize {
 }
 
 /** Returned when an SSH shell session opens. */
+/** A terminal tab saved so it comes back when Nest starts again. */
+export interface SavedTerminalTab {
+  id: string;
+  /** Saved server id, or a local console (`local:cmd`...). */
+  serverId: string;
+  /** What the screen and scrollback showed, as plain text. */
+  screen: string;
+}
+
+export interface SavedTerminalTabs {
+  tabs: SavedTerminalTab[];
+  activeId: string | null;
+}
+
 export interface SshSessionInfo {
   sessionId: string;
   serverId: string;
@@ -377,7 +391,7 @@ export interface SshKeyInfo {
 /* Assistant bridge (see docs/BRIDGE.md) --------------------------------------- */
 
 /** Areas of the app the bridge can reach. */
-export type BridgeScope = 'http' | 'database' | 'ssh';
+export type BridgeScope = 'http' | 'database' | 'ssh' | 'terminal';
 
 /** Saved bridge settings. The bridge starts on; the user can turn it, or each area, off. */
 export interface BridgeSettings {

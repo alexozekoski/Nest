@@ -10,7 +10,7 @@ import type { NestBridge } from '../src/shared/ipc';
 import type { AppEvent } from '../src/shared/types';
 
 /** Channel prefixes the renderer is allowed to call (see src/shared/ipc.ts). */
-const ALLOWED_PREFIXES = ['app:', 'bridge:', 'connections:', 'db:', 'dialog:', 'http:', 'requests:', 'import:', 'ssh:', 'transfer:'];
+const ALLOWED_PREFIXES = ['app:', 'bridge:', 'connections:', 'db:', 'dialog:', 'http:', 'requests:', 'import:', 'ssh:', 'terminal:', 'transfer:'];
 
 /** Same value as APP_EVENT_CHANNEL in src/shared/ipc.ts (the sandboxed preload cannot import it). */
 const APP_EVENT_CHANNEL = 'nest:event';
